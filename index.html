@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f4fa3"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<title>Frais de déplacement</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js" onerror="void 0"></script>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#18202e;--mut:#667085;--line:#e3e7ef;--pri:#1f4fa3;--ok:#1b7f4b;--warn:#b25e09;--bad:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#10141c;--card:#1a2030;--tx:#eef1f7;--mut:#9aa4b8;--line:#2a3247;--pri:#6c9cf5;--ok:#4cc38a;--warn:#f0a35e;--bad:#f27b72}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:84px}
+header{position:sticky;top:0;background:var(--bg);padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;z-index:5}
+h1{font-size:20px;margin:0}main{padding:0 16px}
+.hero{background:var(--pri);color:#fff;border-radius:18px;padding:16px;margin:8px 0 12px}.hero .l{font-size:13px;opacity:.9}.hero .b{font-size:32px;font-weight:700}
+.sv{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}.sv div{background:rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font-size:13px}.sv b{display:block;font-size:16px}
+.chips{display:flex;gap:8px;overflow:auto;padding:4px 0 10px}.chip{border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;white-space:nowrap}.chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;width:100%;text-align:left;color:inherit;font:inherit;display:block}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.t{font-weight:600}.s{color:var(--mut);font-size:13px}.amt{font-weight:700;white-space:nowrap}
+.pill{display:inline-block;font-size:12px;border-radius:999px;padding:2px 9px;margin-top:6px;font-weight:600}
+.p-paid{background:#fdecc8;color:#8a5200}.p-decl{background:#dbe7fd;color:#17428f}.p-ref{background:#d5f3e2;color:#14663c}
+.bar{height:6px;background:var(--line);border-radius:6px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 0 calc(env(safe-area-inset-bottom) + 6px);z-index:6}
+nav button{flex:1;border:0;background:none;color:var(--mut);font:inherit;font-size:12px;padding:6px}nav button.on{color:var(--pri);font-weight:700}
+.fab{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 76px);width:56px;height:56px;border-radius:50%;border:0;background:var(--pri);color:#fff;font-size:30px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:7}
+dialog{border:0;border-radius:18px 18px 0 0;padding:16px;width:100%;max-width:560px;margin:auto auto 0;background:var(--card);color:var(--tx);max-height:92vh}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.acts{display:flex;gap:8px;margin-top:16px}
+.btn{flex:1;border:0;border-radius:12px;padding:12px;font:inherit;font-weight:600;background:var(--pri);color:#fff}.btn.sec{background:var(--bg);color:var(--tx);border:1px solid var(--line)}.btn.del{background:none;color:var(--bad);border:1px solid var(--line)}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+</style></head><body>
+<header><h1>Frais de déplacement</h1></header>
+<main id="app"></main>
+<button class="fab" id="add" aria-label="Ajouter">+</button>
+<nav><button data-t="list" class="on">Dossiers</button><button data-t="svc">Par service</button><button data-t="set">Données</button></nav>
+<dialog id="dlg"></dialog>
+<script>
+const KEY='frais-deplacement-v1',SV=['DLG','DEC','EAFC','Autre académie'],ST=['Payé','Déclaré','Remboursé'];
+const CFG=window.FRAIS_CONFIG||{},sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey):null;
+let D=load(),tab='list',flt='open',user=null,busy='';
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.items)return d}catch(e){}return{items:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
+const toRow=o=>({id:o.id,date:o.date,label:o.label,advanced:o.advanced,declared:o.declared,refunded:o.refunded,status:o.status,service:o.service,decl_date:o.declDate||null,note:o.note});
+const fromRow=r=>({id:r.id,date:r.date,label:r.label,advanced:+r.advanced||0,declared:+r.declared||0,refunded:+r.refunded||0,status:r.status,service:r.service||'',declDate:r.decl_date||'',note:r.note||''});
+async function pull(){const{data,error}=await sb.from('frais').select('*').order('date',{ascending:false});if(error)throw error;D={items:data.map(fromRow)};save()}
+async function put(o){if(sb){const{error}=await sb.from('frais').upsert(toRow(o));if(error){alert('Enregistrement impossible : '+error.message);return false}}return true}
+async function drop(id){if(sb){const{error}=await sb.from('frais').delete().eq('id',id);if(error){alert('Suppression impossible : '+error.message);return false}}return true}
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2));
+const $=s=>document.querySelector(s),n=v=>{v=parseFloat(String(v).replace(',','.').replace(/\s/g,''));return isNaN(v)?0:v};
+const eur=v=>(v||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fd=d=>d?d.split('-').reverse().join('/'):'';
+// montant attendu = déclaré s'il existe, sinon avancé
+const expected=i=>i.declared>0?i.declared:i.advanced;
+const due=i=>i.status==='Remboursé'?0:Math.max(0,expected(i)-(i.refunded||0));
+const cls=s=>s==='Payé'?'p-paid':s==='Déclaré'?'p-decl':'p-ref';
+function loginView(){$('#app').innerHTML=`<div class="card"><div class="t">Connexion</div><div class="s">Tes dossiers sont enregistrés dans ta base Supabase, reliés à ton compte.</div><label>E-mail</label><input id="em" type="email" autocomplete="username"><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password"><div class="acts"><button class="btn" id="lg">Se connecter</button><button class="btn sec" id="su">Créer le compte</button></div><div class="s" id="msg" style="margin-top:10px"></div></div>`;$('#add').style.display='none'}
+function render(){
+  if(sb&&!user){loginView();return}
+  const its=[...D.items].sort((a,b)=>b.date.localeCompare(a.date));
+  const pend=its.filter(i=>i.status!=='Remboursé'),sumDue=pend.reduce((t,i)=>t+due(i),0),sumAdv=pend.reduce((t,i)=>t+i.advanced,0);
+  const decl=pend.filter(i=>i.status==='Déclaré').reduce((t,i)=>t+due(i),0),toDecl=pend.filter(i=>i.status==='Payé').reduce((t,i)=>t+i.advanced,0);
+  let h='';
+  if(tab==='list'){
+    h+=`<div class="hero"><div class="l">Reste à récupérer</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>À déclarer<b>${eur(toDecl)}</b></div><div>Déclaré, en attente<b>${eur(decl)}</b></div></div></div>`;
+    h+=`<div class="chips">${[['open','En cours'],['Payé','À déclarer'],['Déclaré','Déclarés'],['Remboursé','Remboursés'],['all','Tous']].map(([k,l])=>`<button class="chip ${flt===k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>`;
+    const l=its.filter(i=>flt==='all'||(flt==='open'?i.status!=='Remboursé':i.status===flt));
+    h+=l.length?l.map(i=>`<button class="card" data-e="${i.id}"><div class="row"><span class="t">${esc(i.label)}</span><span class="amt">${eur(i.status==='Remboursé'?i.refunded:due(i))}</span></div><div class="s">${fd(i.date)} · ${esc(i.service||'service ?')} · avancé ${eur(i.advanced)}${i.declared>0&&i.declared!==i.advanced?' · déclaré '+eur(i.declared):''}</div><span class="pill ${cls(i.status)}">${i.status}${i.status==='Déclaré'&&i.declDate?' le '+fd(i.declDate):''}</span>${i.refunded>0&&i.status!=='Remboursé'?`<div class="bar"><i style="width:${Math.min(100,i.refunded/expected(i)*100)}%"></i></div>`:''}</button>`).join(''):`<div class="empty">Aucun dossier ici.<br>Touche + pour en ajouter.</div>`;
+  }else if(tab==='svc'){
+    const by={};pend.forEach(i=>{const k=i.service||'À préciser';(by[k]=by[k]||{d:0,c:0}).d+=due(i);by[k].c++});
+    const ks=Object.keys(by).sort((a,b)=>by[b].d-by[a].d);
+    h+=`<div class="hero"><div class="l">Total dû par les services</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Avancé (en cours)<b>${eur(sumAdv)}</b></div><div>Dossiers<b>${pend.length}</b></div></div></div>`;
+    h+=ks.length?ks.map(k=>`<div class="card"><div class="row"><span class="t">${esc(k)}</span><span class="amt">${eur(by[k].d)}</span></div><div class="s">${by[k].c} dossier${by[k].c>1?'s':''} en attente</div></div>`).join(''):'<div class="empty">Rien à récupérer.</div>';
+  }else{
+    h+=`<div class="card"><div class="t">Compte</div><div class="s">${sb?'Connecté : '+esc(user&&user.email)+' · données dans Supabase':'Mode local : données uniquement sur ce téléphone (base non configurée)'}</div>${sb?'<div class="acts"><button class="btn sec" id="out">Se déconnecter</button></div>':''}</div><div class="card"><div class="t">Sauvegarde</div><div class="s">Exporte une copie de temps en temps.</div><div class="acts"><button class="btn" id="exp">Exporter (JSON)</button><button class="btn sec" id="csv">Exporter (CSV)</button></div><div class="acts"><button class="btn sec" id="imp">Importer</button><button class="btn del" id="rst">Tout effacer</button></div></div><input type="file" id="file" accept="application/json" hidden>`;
+  }
+  $('#app').innerHTML=h;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  $('#add').style.display=tab==='set'?'none':'';
+}
+function form(i){
+  const x=i||{id:'',date:new Date().toISOString().slice(0,10),label:'',advanced:'',declared:'',refunded:'',status:'Payé',service:'',declDate:'',note:''};
+  $('#dlg').innerHTML=`<form method="dialog" id="f"><h2 style="margin:0 0 4px">${i?'Dossier':'Nouvelle avance'}</h2>
+  <label>Objet</label><input name="label" required value="${esc(x.label)}" placeholder="Ex. Déplacement Toulouse, train + repas">
+  <div class="g2"><div><label>Date de l'avance</label><input type="date" name="date" required value="${x.date}"></div><div><label>Montant avancé (€)</label><input name="advanced" inputmode="decimal" required value="${x.advanced}"></div></div>
+  <label>Statut</label><select name="status">${ST.map(s=>`<option ${x.status===s?'selected':''}>${s}</option>`).join('')}</select>
+  <div class="g2"><div><label>Date de déclaration</label><input type="date" name="declDate" value="${x.declDate||''}"></div><div><label>Montant déclaré (€)</label><input name="declared" inputmode="decimal" value="${x.declared||''}" placeholder="si différent"></div></div>
+  <div class="g2"><div><label>Service qui doit</label><select name="service" id="svs"><option value="">— à préciser —</option>${SV.map(s=>`<option ${x.service===s?'selected':''}>${s}</option>`).join('')}</select></div><div><label>Montant remboursé (€)</label><input name="refunded" inputmode="decimal" value="${x.refunded||''}"></div></div>
+  <label>Note</label><textarea name="note" rows="2">${esc(x.note||'')}</textarea>
+  <div class="acts">${i?'<button type="button" class="btn del" id="del">Supprimer</button>':''}<button type="button" class="btn sec" id="cx">Annuler</button><button class="btn" value="ok">Enregistrer</button></div></form>`;
+  const d=$('#dlg');d.showModal();
+  $('#cx').onclick=()=>d.close();
+  if(i)$('#del').onclick=async()=>{if(confirm('Supprimer ce dossier ?')&&await drop(i.id)){D.items=D.items.filter(z=>z.id!==i.id);save();d.close();render()}};
+  $('#f').onsubmit=async e=>{e.preventDefault();const f=e.target.elements;
+    const o={id:i?i.id:uid(),date:f.date.value,label:f.label.value.trim(),advanced:n(f.advanced.value),declared:n(f.declared.value),refunded:n(f.refunded.value),status:f.status.value,service:f.service.value,declDate:f.declDate.value,note:f.note.value.trim()};
+    if(o.status==='Remboursé'&&!o.refunded)o.refunded=expected(o);
+    if(o.status==='Déclaré'&&!o.declDate)o.declDate=new Date().toISOString().slice(0,10);
+    if(!(await put(o)))return;D.items=i?D.items.map(z=>z.id===o.id?o:z):[...D.items,o];save();d.close();render()};
+}
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-t],[data-f],[data-e],#add,#exp,#csv,#imp,#rst,#out,#lg,#su');if(!t)return;
+  if(t.dataset.t){tab=t.dataset.t;render()}
+  else if(t.dataset.f){flt=t.dataset.f;render()}
+  else if(t.dataset.e)form(D.items.find(i=>i.id===t.dataset.e));
+  else if(t.id==='add')form(null);
+  else if(t.id==='exp')dl('frais-deplacement.json',JSON.stringify(D,null,1),'application/json');
+  else if(t.id==='csv')dl('frais-deplacement.csv','﻿Date;Objet;Service;Avancé;Déclaré;Remboursé;Statut;Note\n'+D.items.map(i=>[i.date,i.label,i.service,i.advanced,i.declared,i.refunded,i.status,i.note].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\n'),'text/csv');
+  else if(t.id==='imp')$('#file').click();
+  else if(t.id==='rst'){if(confirm('Effacer TOUS tes dossiers ?')){if(sb){const{error}=await sb.from('frais').delete().not('id','is',null);if(error)return alert(error.message)}D={items:[]};save();render()}}
+  else if(t.id==='out'){await sb.auth.signOut();user=null;D={items:[]};save();render()}
+  else if(t.id==='lg'||t.id==='su'){const em=$('#em').value.trim(),pw=$('#pw').value;$('#msg').textContent='…';const r=t.id==='lg'?await sb.auth.signInWithPassword({email:em,password:pw}):await sb.auth.signUp({email:em,password:pw});if(r.error){$('#msg').textContent=r.error.message;return}if(!r.data.session){$('#msg').textContent='Compte créé. Confirme ton e-mail puis connecte-toi.';return}user=r.data.session.user;try{await pull()}catch(x){alert(x.message)}render()}
+});
+document.addEventListener('change',e=>{if(e.target.id!=='file')return;const f=e.target.files[0];if(!f)return;f.text().then(async t=>{let d;try{d=JSON.parse(t);if(!Array.isArray(d.items))throw 0}catch(x){return alert('Fichier non valide')}d.items.forEach(i=>{if(!/^[0-9a-f-]{36}$/.test(i.id||''))i.id=uid()});if(sb){const{error}=await sb.from('frais').upsert(d.items.map(toRow));if(error)return alert('Import impossible : '+error.message);await pull()}else{D=d;save()}tab='list';render()})});
+(async()=>{if(sb){try{const{data}=await sb.auth.getSession();user=data.session&&data.session.user;if(user)await pull()}catch(e){}}render()})();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
