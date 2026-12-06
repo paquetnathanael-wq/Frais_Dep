@@ -15,7 +15,7 @@ h1{font-size:20px;margin:0}main{padding:0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;width:100%;text-align:left;color:inherit;font:inherit;display:block}
 .row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.t{font-weight:600}.s{color:var(--mut);font-size:13px}.amt{font-weight:700;white-space:nowrap}
 .pill{display:inline-block;font-size:12px;border-radius:999px;padding:2px 9px;margin-top:6px;font-weight:600}
-.p-paid{background:#fdecc8;color:#8a5200}.diff{font-size:13px;font-weight:600;margin-top:4px}.diff.neg{color:var(--bad)}.diff.pos{color:var(--ok)}.p-decl{background:#dbe7fd;color:#17428f}.p-ref{background:#d5f3e2;color:#14663c}
+.p-paid{background:#fdecc8;color:#8a5200}.agebar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin:0 0 10px}.agebar i{flex:1;height:8px;border-radius:8px}.diff{font-size:13px;font-weight:600;margin-top:4px}.diff.neg{color:var(--bad)}.diff.pos{color:var(--ok)}.p-decl{background:#dbe7fd;color:#17428f}.p-ref{background:#d5f3e2;color:#14663c}
 .bar{height:6px;background:var(--line);border-radius:6px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 0 calc(env(safe-area-inset-bottom) + 6px);z-index:6}
 nav button{flex:1;border:0;background:none;color:var(--mut);font:inherit;font-size:12px;padding:6px}nav button.on{color:var(--pri);font-weight:700}
@@ -38,7 +38,7 @@ const KEY='frais-deplacement-v1',SV=['DLG','DEC','EAFC','Autre académie'],ST=['
 const NATIVE=!!window.AndroidDB;
 let D=load(),tab='list',flt='Déclaré';
 // Dans l'appli Android, window.AndroidDB donne accès à la base SQLite du téléphone
-function mig(d){d.items.forEach(i=>{if(i.status!=='Remboursé')i.status='Déclaré'});return d}
+function mig(d){d.items.forEach(i=>{if(i.status!=='Remboursé')i.status='Déclaré';if(!(i.declared>0))i.declared=i.advanced||0});return d}
 function load(){
   if(NATIVE){try{const d=JSON.parse(AndroidDB.load());if(d&&Array.isArray(d.items))return mig(d)}catch(e){}return{items:[]}}
   try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.items)return mig(d)}catch(e){}return{items:[]}
@@ -54,25 +54,28 @@ const eur=v=>(v||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fd=d=>d?d.split('-').reverse().join('/'):'';
 // montant attendu = déclaré s'il existe, sinon avancé
-const expected=i=>i.declared>0?i.declared:i.advanced;
+const expected=i=>i.declared>0?i.declared:(i.advanced||0);
+// Couleur selon l'ancienneté : du plus ancien (rouge) au plus récent (vert)
+const colorOf=d=>{const a=D.items.map(i=>i.date).sort(),lo=a[0],hi=a[a.length-1];if(!lo||lo===hi)return 'hsl(150 55% 40%)';const t=(Date.parse(d)-Date.parse(lo))/(Date.parse(hi)-Date.parse(lo));return `hsl(${Math.round(4+t*146)} 62% 42%)`};
 const due=i=>i.status==='Remboursé'?0:expected(i);
 const gap=i=>(i.refunded||0)-expected(i);
 const cls=s=>s==='Déclaré'?'p-decl':'p-ref';
 const signed=v=>(v>0?'+':v<0?'−':'')+eur(Math.abs(v));
 function render(){
   const its=[...D.items].sort((a,b)=>b.date.localeCompare(a.date));
-  const pend=its.filter(i=>i.status!=='Remboursé'),sumDue=pend.reduce((t,i)=>t+due(i),0),sumAdv=pend.reduce((t,i)=>t+i.advanced,0);
+  const pend=its.filter(i=>i.status!=='Remboursé'),sumDue=pend.reduce((t,i)=>t+due(i),0),oldest=pend.length?pend.map(i=>i.date).sort()[0]:'';
   const done=its.filter(i=>i.status==='Remboursé'),gapSum=done.reduce((t,i)=>t+gap(i),0);
   let h='';
   if(tab==='list'){
     h+=`<div class="hero"><div class="l">Reste à récupérer</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Dossiers en attente<b>${pend.length}</b></div><div>Écart sur remboursés<b>${signed(gapSum)}</b></div></div></div>`;
     h+=`<div class="chips">${[['Déclaré','En attente'],['Remboursé','Remboursés'],['all','Tous']].map(([k,l])=>`<button class="chip ${flt===k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>`;
+    if(its.length>1)h+=`<div class="agebar"><span>Plus ancien</span><i style="background:linear-gradient(90deg,${colorOf(its[its.length-1].date)},${colorOf(its[0].date)})"></i><span>Plus récent</span></div>`;
     const l=its.filter(i=>flt==='all'||i.status===flt);
-    h+=l.length?l.map(i=>`<button class="card" data-e="${i.id}"><div class="row"><span class="t">${esc(i.label)}</span><span class="amt">${eur(i.status==='Remboursé'?i.refunded:due(i))}</span></div><div class="s">${fd(i.date)} · ${esc(i.service||'service ?')} · avancé ${eur(i.advanced)}${i.declared>0&&i.declared!==i.advanced?' · déclaré '+eur(i.declared):''}${i.status==='Remboursé'?' · déclaré '+eur(expected(i)):''}</div><span class="pill ${cls(i.status)}">${i.status}${i.status==='Déclaré'&&i.declDate?' le '+fd(i.declDate):''}</span>${i.status==='Remboursé'&&gap(i)!==0?`<div class="diff ${gap(i)<0?'neg':'pos'}">Écart vs déclaré : ${signed(gap(i))}</div>`:''}</button>`).join(''):`<div class="empty">Aucun dossier ici.<br>Touche + pour en ajouter.</div>`;
+    h+=l.length?l.map(i=>`<button class="card" data-e="${i.id}" style="border-left:7px solid ${colorOf(i.date)}"><div class="row"><span class="t">${esc(i.label)}</span><span class="amt">${eur(i.status==='Remboursé'?i.refunded:due(i))}</span></div><div class="s">${fd(i.date)} · ${esc(i.service||'service ?')}${i.status==='Remboursé'?' · déclaré '+eur(expected(i)):''}</div><span class="pill ${cls(i.status)}">${i.status}</span>${i.status==='Remboursé'&&gap(i)!==0?`<div class="diff ${gap(i)<0?'neg':'pos'}">Écart vs déclaré : ${signed(gap(i))}</div>`:''}</button>`).join(''):`<div class="empty">Aucun dossier ici.<br>Touche + pour en ajouter.</div>`;
   }else if(tab==='svc'){
     const by={};pend.forEach(i=>{const k=i.service||'À préciser';(by[k]=by[k]||{d:0,c:0}).d+=due(i);by[k].c++});
     const ks=Object.keys(by).sort((a,b)=>by[b].d-by[a].d);
-    h+=`<div class="hero"><div class="l">Total dû par les services</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Avancé (en cours)<b>${eur(sumAdv)}</b></div><div>Dossiers<b>${pend.length}</b></div></div></div>`;
+    h+=`<div class="hero"><div class="l">Total dû par les services</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Dossiers en attente<b>${pend.length}</b></div><div>Plus ancien<b>${oldest?fd(oldest):'—'}</b></div></div></div>`;
     h+=ks.length?ks.map(k=>`<div class="card"><div class="row"><span class="t">${esc(k)}</span><span class="amt">${eur(by[k].d)}</span></div><div class="s">${by[k].c} dossier${by[k].c>1?'s':''} en attente</div></div>`).join(''):'<div class="empty">Rien à récupérer.</div>';
   }else{
     const au=NATIVE?autoStatus():null;
@@ -86,11 +89,10 @@ function render(){
 }
 function form(i){
   const x=i||{id:'',date:new Date().toISOString().slice(0,10),label:'',advanced:'',declared:'',refunded:'',status:'Déclaré',service:'',declDate:'',note:''};
-  $('#dlg').innerHTML=`<form method="dialog" id="f"><h2 style="margin:0 0 4px">${i?'Dossier':'Nouvelle avance'}</h2>
+  $('#dlg').innerHTML=`<form method="dialog" id="f"><h2 style="margin:0 0 4px">${i?'Dossier':'Nouveau frais déclaré'}</h2>
   <label>Objet</label><input name="label" required value="${esc(x.label)}" placeholder="Ex. Déplacement Toulouse, train + repas">
-  <div class="g2"><div><label>Date de l'avance</label><input type="date" name="date" required value="${x.date}"></div><div><label>Montant avancé (€)</label><input name="advanced" inputmode="decimal" required value="${x.advanced}"></div></div>
+  <div class="g2"><div><label>Date de déclaration</label><input type="date" name="date" required value="${x.date}"></div><div><label>Montant déclaré (€)</label><input name="declared" inputmode="decimal" required value="${x.declared||''}" placeholder="ex. 84,50"></div></div>
   <label>Statut</label><select name="status">${ST.map(s=>`<option ${x.status===s?'selected':''}>${s}</option>`).join('')}</select>
-  <div class="g2"><div><label>Date de déclaration</label><input type="date" name="declDate" value="${x.declDate||''}"></div><div><label>Montant déclaré (€)</label><input name="declared" inputmode="decimal" value="${x.declared||''}" placeholder="ex. 84,50"></div></div>
   <div class="g2"><div><label>Service qui doit</label><select name="service" id="svs"><option value="">— à préciser —</option>${SV.map(s=>`<option ${x.service===s?'selected':''}>${s}</option>`).join('')}</select></div><div><label>Montant remboursé (€) · peut différer du déclaré</label><input name="refunded" inputmode="decimal" value="${x.refunded||''}"></div></div>
   <label>Note</label><textarea name="note" rows="2">${esc(x.note||'')}</textarea>
   <div class="acts">${i?'<button type="button" class="btn del" id="del">Supprimer</button>':''}<button type="button" class="btn sec" id="cx">Annuler</button><button class="btn" value="ok">Enregistrer</button></div></form>`;
@@ -98,13 +100,12 @@ function form(i){
   $('#cx').onclick=()=>d.close();
   if(i)$('#del').onclick=()=>{if(confirm('Supprimer ce dossier ?')){D.items=D.items.filter(z=>z.id!==i.id);save();d.close();render()}};
   $('#f').onsubmit=e=>{const f=e.target.elements;
-    const o={id:i?i.id:String(Date.now()),date:f.date.value,label:f.label.value.trim(),advanced:n(f.advanced.value),declared:n(f.declared.value),refunded:n(f.refunded.value),status:f.status.value,service:f.service.value,declDate:f.declDate.value,note:f.note.value.trim()};
-    if(!o.declared)o.declared=o.advanced;
+    const o={id:i?i.id:String(Date.now()),date:f.date.value,label:f.label.value.trim(),advanced:0,declared:n(f.declared.value),refunded:n(f.refunded.value),status:f.status.value,service:f.service.value,declDate:f.date.value,note:f.note.value.trim()};
     if(o.status==='Remboursé'&&!o.refunded)o.refunded=expected(o);
     if(o.status==='Déclaré'&&!o.declDate)o.declDate=new Date().toISOString().slice(0,10);
     D.items=i?D.items.map(z=>z.id===o.id?o:z):[...D.items,o];save();render()};
 }
-const csvText=()=>'\ufeffDate;Objet;Service;Avancé;Déclaré;Remboursé;Statut;Note\n'+D.items.map(i=>[i.date,i.label,i.service,i.advanced,i.declared,i.refunded,i.status,i.note].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\n');
+const csvText=()=>'\ufeffDate de déclaration;Objet;Service;Déclaré;Remboursé;Statut;Note\n'+D.items.map(i=>[i.date,i.label,i.service,expected(i),i.refunded,i.status,i.note].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\n');
 window.onAutoBackup=()=>{if(tab==='set')render()};
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 document.addEventListener('click',e=>{
@@ -117,7 +118,7 @@ document.addEventListener('click',e=>{
   else if(t.id==='aoff'){if(confirm('Désactiver la sauvegarde automatique ?')){AndroidDB.disableAutoBackup();render()}}
   else if(t.id==='exp'){const txt=JSON.stringify(D,null,1);if(NATIVE)AndroidDB.exportJson('frais-deplacement.json',txt);else dl('frais-deplacement.json',txt,'application/json')}
   else if(t.id==='csv'&&NATIVE)AndroidDB.exportJson('frais-deplacement.csv',csvText());
-  else if(t.id==='csv')dl('frais-deplacement.csv','﻿Date;Objet;Service;Avancé;Déclaré;Remboursé;Statut;Note\n'+D.items.map(i=>[i.date,i.label,i.service,i.advanced,i.declared,i.refunded,i.status,i.note].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\n'),'text/csv');
+  else if(t.id==='csv')dl('frais-deplacement.csv','﻿Date de déclaration;Objet;Service;Déclaré;Remboursé;Statut;Note\n'+D.items.map(i=>[i.date,i.label,i.service,expected(i),i.refunded,i.status,i.note].map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\n'),'text/csv');
   else if(t.id==='imp')$('#file').click();
   else if(t.id==='rst'){if(confirm('Effacer tous les dossiers de ce téléphone ?')){D={items:[]};save();render()}}
 });
