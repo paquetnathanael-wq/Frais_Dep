@@ -15,7 +15,7 @@ h1{font-size:20px;margin:0}main{padding:0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;width:100%;text-align:left;color:inherit;font:inherit;display:block}
 .row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.t{font-weight:600}.s{color:var(--mut);font-size:13px}.amt{font-weight:700;white-space:nowrap}
 .pill{display:inline-block;font-size:12px;border-radius:999px;padding:2px 9px;margin-top:6px;font-weight:600}
-.p-paid{background:#fdecc8;color:#8a5200}.agebar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin:0 0 10px}.agebar i{flex:1;height:8px;border-radius:8px}.diff{font-size:13px;font-weight:600;margin-top:4px}.diff.neg{color:var(--bad)}.diff.pos{color:var(--ok)}.p-decl{background:#dbe7fd;color:#17428f}.p-ref{background:#d5f3e2;color:#14663c}
+.p-paid{background:#fdecc8;color:#8a5200}.agebar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin:0 0 10px}.agebar i{flex:1;height:8px;border-radius:8px}.sv small{display:block;font-size:11px;opacity:.9;margin-top:2px}.diff{font-size:13px;font-weight:600;margin-top:4px}.diff.neg{color:var(--bad)}.diff.pos{color:var(--ok)}.p-decl{background:#dbe7fd;color:#17428f}.p-ref{background:#d5f3e2;color:#14663c}
 .bar{height:6px;background:var(--line);border-radius:6px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 0 calc(env(safe-area-inset-bottom) + 6px);z-index:6}
 nav button{flex:1;border:0;background:none;color:var(--mut);font:inherit;font-size:12px;padding:6px}nav button.on{color:var(--pri);font-weight:700}
@@ -58,24 +58,31 @@ const expected=i=>i.declared>0?i.declared:(i.advanced||0);
 // Couleur selon l'ancienneté : du plus ancien (rouge) au plus récent (vert)
 const colorOf=d=>{const a=D.items.map(i=>i.date).sort(),lo=a[0],hi=a[a.length-1];if(!lo||lo===hi)return 'hsl(150 55% 40%)';const t=(Date.parse(d)-Date.parse(lo))/(Date.parse(hi)-Date.parse(lo));return `hsl(${Math.round(4+t*146)} 62% 42%)`};
 const due=i=>i.status==='Remboursé'?0:expected(i);
+const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+const ym=d=>d.slice(0,7),nowYM=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const ech=i=>{let y=+i.date.slice(0,4),m=+i.date.slice(5,7)+1;if(m>12){m=1;y++}return y+'-'+String(m).padStart(2,'0')};
+const mLong=k=>MOIS[+k.slice(5)-1]+' '+k.slice(0,4);
 const gap=i=>(i.refunded||0)-expected(i);
 const cls=s=>s==='Déclaré'?'p-decl':'p-ref';
 const signed=v=>(v>0?'+':v<0?'−':'')+eur(Math.abs(v));
 function render(){
   const its=[...D.items].sort((a,b)=>b.date.localeCompare(a.date));
-  const pend=its.filter(i=>i.status!=='Remboursé'),sumDue=pend.reduce((t,i)=>t+due(i),0),oldest=pend.length?pend.map(i=>i.date).sort()[0]:'';
+  const pend=its.filter(i=>i.status!=='Remboursé'),sumDue=pend.reduce((t,i)=>t+due(i),0),cm=nowYM(),thisM=pend.filter(i=>ech(i)<=cm),late=pend.filter(i=>ech(i)<cm),nextM=pend.filter(i=>ech(i)>cm),sum=a=>a.reduce((t,i)=>t+due(i),0);
   const done=its.filter(i=>i.status==='Remboursé'),gapSum=done.reduce((t,i)=>t+gap(i),0);
   let h='';
   if(tab==='list'){
-    h+=`<div class="hero"><div class="l">Reste à récupérer</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Dossiers en attente<b>${pend.length}</b></div><div>Écart sur remboursés<b>${signed(gapSum)}</b></div></div></div>`;
+    h+=`<div class="hero"><div class="l">On me doit au total</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>À recevoir en ${MOIS[+cm.slice(5)-1]}<b>${eur(sum(thisM))}</b>${late.length?`<small>dont ${eur(sum(late))} en retard</small>`:''}</div><div>Mois suivants<b>${eur(sum(nextM))}</b></div></div></div>`;
     h+=`<div class="chips">${[['Déclaré','En attente'],['Remboursé','Remboursés'],['all','Tous']].map(([k,l])=>`<button class="chip ${flt===k?'on':''}" data-f="${k}">${l}</button>`).join('')}</div>`;
     if(its.length>1)h+=`<div class="agebar"><span>Plus ancien</span><i style="background:linear-gradient(90deg,${colorOf(its[its.length-1].date)},${colorOf(its[0].date)})"></i><span>Plus récent</span></div>`;
     const l=its.filter(i=>flt==='all'||i.status===flt);
-    h+=l.length?l.map(i=>`<button class="card" data-e="${i.id}" style="border-left:7px solid ${colorOf(i.date)}"><div class="row"><span class="t">${esc(i.label)}</span><span class="amt">${eur(i.status==='Remboursé'?i.refunded:due(i))}</span></div><div class="s">${fd(i.date)} · ${esc(i.service||'service ?')}${i.status==='Remboursé'?' · déclaré '+eur(expected(i)):''}</div><span class="pill ${cls(i.status)}">${i.status}</span>${i.status==='Remboursé'&&gap(i)!==0?`<div class="diff ${gap(i)<0?'neg':'pos'}">Écart vs déclaré : ${signed(gap(i))}</div>`:''}</button>`).join(''):`<div class="empty">Aucun dossier ici.<br>Touche + pour en ajouter.</div>`;
+    h+=l.length?l.map(i=>`<button class="card" data-e="${i.id}" style="border-left:7px solid ${colorOf(i.date)}"><div class="row"><span class="t">${esc(i.label)}</span><span class="amt">${eur(i.status==='Remboursé'?i.refunded:due(i))}</span></div><div class="s">${fd(i.date)} · ${esc(i.service||'service ?')}${i.status==='Remboursé'?' · déclaré '+eur(expected(i)):' · remb. prévu '+mLong(ech(i))}</div><span class="pill ${cls(i.status)}">${i.status}</span>${i.status==='Déclaré'&&ech(i)<nowYM()?' <span class="pill p-paid">En retard</span>':''}${i.status==='Remboursé'&&gap(i)!==0?`<div class="diff ${gap(i)<0?'neg':'pos'}">Écart vs déclaré : ${signed(gap(i))}</div>`:''}</button>`).join(''):`<div class="empty">Aucun dossier ici.<br>Touche + pour en ajouter.</div>`;
   }else if(tab==='svc'){
     const by={};pend.forEach(i=>{const k=i.service||'À préciser';(by[k]=by[k]||{d:0,c:0}).d+=due(i);by[k].c++});
     const ks=Object.keys(by).sort((a,b)=>by[b].d-by[a].d);
-    h+=`<div class="hero"><div class="l">Total dû par les services</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Dossiers en attente<b>${pend.length}</b></div><div>Plus ancien<b>${oldest?fd(oldest):'—'}</b></div></div></div>`;
+    h+=`<div class="hero"><div class="l">Total dû par les services</div><div class="b">${eur(sumDue)}</div><div class="sv"><div>Dossiers en attente<b>${pend.length}</b></div><div>Écart sur remboursés<b>${signed(gapSum)}</b></div></div></div>`;
+    const bm={};pend.forEach(i=>{const k=ech(i);(bm[k]=bm[k]||{d:0,c:0}).d+=due(i);bm[k].c++});
+    const mk=Object.keys(bm).sort();
+    if(mk.length)h+=`<div class="s" style="margin:4px 2px 8px">Remboursement attendu, par mois</div>`+mk.map(k=>`<div class="card"><div class="row"><span class="t">${mLong(k)}${k<cm?' · en retard':k===cm?' · ce mois-ci':''}</span><span class="amt">${eur(bm[k].d)}</span></div><div class="s">${bm[k].c} dossier${bm[k].c>1?'s':''}</div></div>`).join('')+`<div class="s" style="margin:14px 2px 8px">Par service</div>`;
     h+=ks.length?ks.map(k=>`<div class="card"><div class="row"><span class="t">${esc(k)}</span><span class="amt">${eur(by[k].d)}</span></div><div class="s">${by[k].c} dossier${by[k].c>1?'s':''} en attente</div></div>`).join(''):'<div class="empty">Rien à récupérer.</div>';
   }else{
     const au=NATIVE?autoStatus():null;
